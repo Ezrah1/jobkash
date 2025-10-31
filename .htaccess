@@ -1,0 +1,26 @@
+# Jobkash Application .htaccess
+
+# Enable rewrite engine
+RewriteEngine On
+
+# Handle root domain requests (for jobkash.com only)
+RewriteCond %{HTTP_HOST} ^jobkash\.com$ [NC]
+RewriteCond %{REQUEST_FILENAME} !-f
+RewriteCond %{REQUEST_FILENAME} !-d
+RewriteRule ^(.*)$ index.php [QSA,L]
+
+# Handle subdirectory requests (for localhost/Jobkash/ only)
+RewriteCond %{HTTP_HOST} ^localhost$ [NC]
+RewriteCond %{REQUEST_URI} ^/Jobkash/ [NC]
+RewriteCond %{REQUEST_FILENAME} !-f
+RewriteCond %{REQUEST_FILENAME} !-d
+RewriteRule ^(.*)$ index.php [QSA,L]
+
+# Prevent access to sensitive files
+<FilesMatch "\.(env|log|sql|md)$">
+    Order allow,deny
+    Deny from all
+</FilesMatch>
+
+# Prevent directory browsing
+Options -Indexes

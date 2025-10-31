@@ -1,0 +1,90 @@
+# Dependencies
+/vendor/
+/node_modules/
+composer.phar
+composer.lock
+
+# Environment & Configuration
+.env
+.env.local
+.env.*.local
+.env.backup
+config.local.php
+
+# IDE & Editor files
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db
+
+# PHP & Application
+*.log
+*.cache
+/storage/logs/*
+/storage/cache/*
+/storage/sessions/*
+!/storage/logs/.gitkeep
+!/storage/cache/.gitkeep
+!/storage/sessions/.gitkeep
+
+# Testing
+/coverage/
+.phpunit.result.cache
+/tests/.phpunit.cache
+
+# Uploads & User Content (keep directory structure)
+/public/uploads/*
+!/public/uploads/.gitkeep
+/public/uploads/applications/*
+!/public/uploads/applications/.gitkeep
+/public/uploads/attachments/*
+!/public/uploads/attachments/.gitkeep
+/public/uploads/cover-letters/*
+!/public/uploads/cover-letters/.gitkeep
+/public/uploads/portfolios/*
+!/public/uploads/portfolios/.gitkeep
+/public/uploads/resumes/*
+!/public/uploads/resumes/.gitkeep
+
+# Cache files
+/storage/cache/whatjobs/*
+!/storage/cache/whatjobs/.gitkeep
+
+# Cloudflare (keep config, ignore credentials)
+Cloudflare/jobkash-tunnel.json
+Cloudflare/*.exe
+Cloudflare/*.log
+
+# Build & Compiled
+/public/assets/css/app.min.css
+/public/assets/js/app.min.js
+*.min.js
+*.min.css
+
+# Temporary files
+*.tmp
+*.temp
+*.bak
+*.backup
+*.old
+
+# OS files
+.DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+ehthumbs.db
+Desktop.ini
+
+# Database dumps (if any)
+*.sql
+!database/*.sql
+
+# Debug
+debug.log
+error_log
+

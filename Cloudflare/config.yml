@@ -1,0 +1,13 @@
+tunnel: jobkash-tunnel
+credentials-file: C:\xampp\htdocs\Jobkash\Cloudflare\jobkash-tunnel.json
+
+ingress:
+  - hostname: jobkash.com
+    service: http://localhost:80
+    originRequest:
+      httpHostHeader: jobkash.com
+  - hostname: www.jobkash.com
+    service: http://localhost:80
+    originRequest:
+      httpHostHeader: www.jobkash.com
+  - service: http_status:404

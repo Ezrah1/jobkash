@@ -1,0 +1,48 @@
+name: Release
+
+on:
+  release:
+    types: [created]
+  workflow_dispatch:
+
+jobs:
+  create-release:
+    name: Create Release Package
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.2"
+          extensions: pdo, pdo_mysql, mbstring, openssl, json
+          tools: composer
+
+      - name: Install dependencies (production)
+        run: composer install --no-dev --prefer-dist --optimize-autoloader --no-interaction
+
+      - name: Create release archive
+        run: |
+          zip -r jobkash-release.zip . \
+            -x "*.git*" \
+            -x "*node_modules/*" \
+            -x "*.log" \
+            -x "*storage/cache/*" \
+            -x "*storage/logs/*" \
+            -x "*storage/sessions/*" \
+            -x "*tests/*" \
+            -x "*Cloudflare/*.json" \
+            -x "*Cloudflare/*.exe" \
+            -x "*.env*" \
+            -x "*.tmp" \
+            -x "*.bak"
+
+      - name: Upload release artifact
+        uses: actions/upload-artifact@v3
+        with:
+          name: jobkash-release
+          path: jobkash-release.zip
+          retention-days: 30
