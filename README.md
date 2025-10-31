@@ -28,7 +28,7 @@ A comprehensive job board application built with PHP, featuring advanced search 
 1. **Clone the repository**
 
    ```bash
-   git clone https://github.com/yourusername/jobkash.git
+   git clone https://github.com/Ezrah1/jobkash.git
    cd jobkash
    ```
 

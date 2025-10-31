@@ -48,7 +48,7 @@ If you haven't created a GitHub repository yet:
 Then run:
 
 ```bash
-git remote add origin https://github.com/YOUR_USERNAME/jobkash.git
+git remote add origin https://github.com/Ezrah1/jobkash.git
 git push -u origin main
 ```
 
