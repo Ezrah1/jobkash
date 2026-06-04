@@ -16,11 +16,45 @@ RewriteCond %{REQUEST_FILENAME} !-f
 RewriteCond %{REQUEST_FILENAME} !-d
 RewriteRule ^(.*)$ index.php [QSA,L]
 
-# Prevent access to sensitive files
-<FilesMatch "\.(env|log|sql|md)$">
-    Order allow,deny
-    Deny from all
+# ======================================================================
+# Security hardening
+# ======================================================================
+
+# Disable directory browsing
+Options -Indexes -MultiViews
+
+# Block all hidden/dotfiles (.env, .git, .htaccess, .zip, ...) except ACME
+RedirectMatch 404 /\.(?!well-known/)
+
+# Block sensitive / non-public file types from being downloaded
+<FilesMatch "\.(env|log|sql|md|json|lock|zip|tar|gz|tgz|rar|7z|bak|old|orig|swp|ini|yml|yaml|sh|bat|ps1|dist|sample|example|conf|twig|tpl)$">
+    Require all denied
 </FilesMatch>
 
-# Prevent directory browsing
-Options -Indexes
+# Only the front controller may be executed directly. Block direct access
+# to every other PHP / executable script anywhere in the document root.
+<FilesMatch "\.(php[0-9]?|phtml|phps|phar|pl|py|cgi|asp|aspx)$">
+    Require all denied
+</FilesMatch>
+<Files "index.php">
+    Require all granted
+</Files>
+
+# Security response headers
+<IfModule mod_headers.c>
+    Header always set X-Content-Type-Options "nosniff"
+    Header always set X-Frame-Options "SAMEORIGIN"
+    Header always set Referrer-Policy "strict-origin-when-cross-origin"
+    Header always set X-XSS-Protection "1; mode=block"
+    Header always set Permissions-Policy "geolocation=(), microphone=(), camera=()"
+    Header always unset X-Powered-By
+    Header unset X-Powered-By
+    Header always unset Server
+</IfModule>
+
+# Do not advertise PHP version
+<IfModule mod_php.c>
+    php_flag expose_php Off
+</IfModule>
+
+ServerSignature Off

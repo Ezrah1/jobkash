@@ -1,9 +1,9 @@
 <?php 
 // Enhanced SEO data for job detail page
-$jobTitle = htmlspecialchars($job['title']);
-$companyName = htmlspecialchars($job['company_name']);
-$jobLocation = htmlspecialchars($job['location']);
-$jobType = htmlspecialchars($job['job_type']);
+$jobTitle = htmlspecialchars($job['title'] ?? '');
+$companyName = htmlspecialchars($job['company_name'] ?? '');
+$jobLocation = htmlspecialchars($job['location'] ?? '');
+$jobType = htmlspecialchars($job['job_type'] ?? '');
 $jobDescription = strip_tags($job['description']);
 $jobDescriptionShort = substr($jobDescription, 0, 160);
 $jobSalary = isset($job['salary_min']) && isset($job['salary_max']) ? 
@@ -261,20 +261,33 @@ $structuredData = array_filter($structuredData, function($value) {
             <div class="lg:col-span-1">
         <!-- Apply Button -->
         <div class="bg-white rounded-lg shadow-sm border p-6 mb-6">
-            <?php if (isset($_SESSION['user_id']) && ($_SESSION['user_role'] ?? 'jobseeker') === 'jobseeker'): ?>
-            <div class="flex flex-col sm:flex-row space-y-3 sm:space-y-0 sm:space-x-3">
-                <button onclick="easyApply(<?= $job['id'] ?>)" class="w-full bg-green-600 hover:bg-green-700 text-white font-medium py-3 px-4 rounded-lg transition-colors">
-                    Easy Apply
-                </button>
-                <a href="<?= $getAssetPath('/apply-standard/' . $job['id']) ?>" class="w-full bg-blue-600 hover:bg-blue-700 text-white font-medium py-3 px-4 rounded-lg transition-colors text-center block">
-                    Apply
+            <?php
+                $role = $_SESSION['user_role'] ?? $_SESSION['user_type'] ?? '';
+                $isJobSeeker = $role === 'job_seeker' || $role === 'jobseeker';
+                $externalUrl = $job['external_url'] ?? $job['whatjobs_url'] ?? null;
+                $isExternal = !empty($externalUrl) || (($job['source'] ?? '') === 'whatjobs_api');
+            ?>
+
+            <?php if ($isExternal && !empty($externalUrl)): ?>
+                <a href="<?= htmlspecialchars($externalUrl) ?>" target="_blank" rel="noopener noreferrer"
+                   class="w-full bg-green-600 hover:bg-green-700 text-white font-medium py-3 px-4 rounded-lg transition-colors text-center block">
+                    Apply on WhatJobs
                 </a>
-            </div>
+            <?php elseif (isset($_SESSION['user_id']) && $isJobSeeker): ?>
+                <div class="flex flex-col sm:flex-row space-y-3 sm:space-y-0 sm:space-x-3">
+                    <button onclick="easyApply(<?= $job['id'] ?>)" class="w-full bg-green-600 hover:bg-green-700 text-white font-medium py-3 px-4 rounded-lg transition-colors">
+                        Easy Apply
+                    </button>
+                    <a href="<?= $getAssetPath('/apply-standard/' . $job['id']) ?>" class="w-full bg-blue-600 hover:bg-blue-700 text-white font-medium py-3 px-4 rounded-lg transition-colors text-center block">
+                        Apply
+                    </a>
+                </div>
             <?php elseif (!isset($_SESSION['user_id'])): ?>
-            <button onclick="showLoginModal()" class="w-full bg-blue-600 hover:bg-blue-700 text-white font-medium py-3 px-4 rounded-lg transition-colors mb-4">
-                Apply Now
-            </button>
+                <button onclick="showLoginModal()" class="w-full bg-blue-600 hover:bg-blue-700 text-white font-medium py-3 px-4 rounded-lg transition-colors mb-4">
+                    Apply Now
+                </button>
             <?php endif; ?>
+
             <button onclick="saveJob(<?= $job['id'] ?>)" id="saveJobBtn<?= $job['id'] ?>" class="w-full border border-gray-300 hover:bg-gray-50 text-gray-700 font-medium py-3 px-4 rounded-lg transition-colors mt-3">
                 Save Job
             </button>

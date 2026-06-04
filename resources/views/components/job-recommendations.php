@@ -1,3 +1,7 @@
+<?php
+// The /Jobkash prefix is only for local XAMPP dev; production uses the root.
+$jkApiBase = (strpos($_SERVER['HTTP_HOST'] ?? '', 'localhost') !== false) ? '/Jobkash' : '';
+?>
 <!-- Job Recommendations Component -->
 <div class="job-recommendations" x-data="jobRecommendations()" x-init="loadRecommendations()">
     <!-- Filter Bar -->
@@ -241,7 +245,7 @@ function jobRecommendations() {
                     offset: (this.currentPage - 1) * this.limit
                 });
 
-                const url = `/Jobkash/api/job-recommendations/homepage?${params}`;
+                const url = `<?= $jkApiBase ?>/api/job-recommendations/homepage?${params}`;
                 console.log('Fetching from URL:', url);
                 
                 const response = await fetch(url);
@@ -319,7 +323,7 @@ function jobRecommendations() {
 
         async trackEngagement(jobId, action) {
             try {
-                await fetch('/Jobkash/api/job-recommendations/track-engagement', {
+                await fetch('<?= $jkApiBase ?>/api/job-recommendations/track-engagement', {
                     method: 'POST',
                     headers: {
                         'Content-Type': 'application/x-www-form-urlencoded',

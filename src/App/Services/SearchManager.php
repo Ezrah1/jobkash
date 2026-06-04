@@ -17,6 +17,9 @@ class SearchManager
     
     public function __construct(DatabaseService $db)
     {
+        if (!class_exists('App\\Services\\WhatJobsApiService')) {
+            require_once __DIR__ . '/WhatJobsApiService.php';
+        }
         $this->db = $db;
         $this->whatJobsApi = new WhatJobsApiService();
         $this->locationManager = new LocationManager();
@@ -35,9 +38,9 @@ class SearchManager
         // Get local jobs with intelligent matching
         $localJobs = $this->searchLocalJobs($keyword, $location, $jobType, $category, $page, $perPage);
         
-        // Get WhatJobs results if keyword is provided
+        // Get WhatJobs results if keyword or location is provided
         $whatJobsResults = [];
-        if (!empty($keyword)) {
+        if (!empty($keyword) || !empty($location)) {
             $whatJobsResults = $this->searchWhatJobs($keyword, $location, $perPage);
         }
         
@@ -171,10 +174,16 @@ class SearchManager
         try {
             // Get all possible location variations for WhatJobs API
             $locationVariations = $this->locationManager->getLocationVariations($location);
+            if (empty($locationVariations)) {
+                // Allow keyword-only searches to hit the API once
+                $locationVariations = [''];
+            }
             $allJobs = [];
             
             foreach ($locationVariations as $loc) {
-                if (empty($loc)) continue;
+                if (empty($loc) && empty($keyword)) {
+                    continue;
+                }
                 
                 $results = $this->whatJobsApi->searchJobs([
                     'keyword' => $keyword,
@@ -347,18 +356,31 @@ class SearchManager
         
         // Add local jobs first
         foreach ($localJobs as $job) {
-            $url = $job['url'] ?? '';
+            $source = $job['source'] ?? 'local';
+            if ($source === 'whatjobs_api') {
+                $job['source'] = 'whatjobs';
+                $job['whatjobs_url'] = $job['external_url'] ?? $job['application_url'] ?? '';
+                $job['whatjobs_id'] = $job['external_id'] ?? '';
+                $job['whatjobs_company'] = $job['company_name'] ?? 'WhatJobs';
+                $job['whatjobs_onmousedown'] = '';
+            }
+
+            $url = $job['url'] ?? ($job['external_url'] ?? '');
             $title = strtolower(trim($job['title'] ?? ''));
             
             if (!empty($url) && !in_array($url, $seenUrls)) {
                 $seenUrls[] = $url;
                 $seenTitles[] = $title;
-                $job['source'] = 'local';
+                if (($job['source'] ?? 'local') !== 'whatjobs') {
+                    $job['source'] = 'local';
+                }
                 $job['relevance_score'] = $this->calculateRelevanceScore($job, '', '');
                 $mergedJobs[] = $job;
             } elseif (!empty($title) && !in_array($title, $seenTitles)) {
                 $seenTitles[] = $title;
-                $job['source'] = 'local';
+                if (($job['source'] ?? 'local') !== 'whatjobs') {
+                    $job['source'] = 'local';
+                }
                 $job['relevance_score'] = $this->calculateRelevanceScore($job, '', '');
                 $mergedJobs[] = $job;
             }

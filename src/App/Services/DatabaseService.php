@@ -69,9 +69,11 @@ class DatabaseService
     public function query(string $sql, array $params = []): array
     {
         try {
-            $stmt = $this->getConnection()->prepare($sql);
-            $stmt->execute($params);
-            return $stmt->fetchAll();
+            return $this->runWithReconnect(function() use ($sql, $params) {
+                $stmt = $this->getConnection()->prepare($sql);
+                $stmt->execute($params);
+                return $stmt->fetchAll();
+            }, 'Query failed');
         } catch (PDOException $e) {
             throw new \Exception("Query failed: " . $e->getMessage());
         }
@@ -83,10 +85,12 @@ class DatabaseService
     public function queryOne(string $sql, array $params = []): ?array
     {
         try {
-            $stmt = $this->getConnection()->prepare($sql);
-            $stmt->execute($params);
-            $result = $stmt->fetch();
-            return $result ?: null;
+            return $this->runWithReconnect(function() use ($sql, $params) {
+                $stmt = $this->getConnection()->prepare($sql);
+                $stmt->execute($params);
+                $result = $stmt->fetch();
+                return $result ?: null;
+            }, 'Query failed');
         } catch (PDOException $e) {
             throw new \Exception("Query failed: " . $e->getMessage());
         }
@@ -98,11 +102,47 @@ class DatabaseService
     public function execute(string $sql, array $params = []): bool
     {
         try {
-            $stmt = $this->getConnection()->prepare($sql);
-            return $stmt->execute($params);
+            return $this->runWithReconnect(function() use ($sql, $params) {
+                $stmt = $this->getConnection()->prepare($sql);
+                return $stmt->execute($params);
+            }, 'Execute failed');
         } catch (PDOException $e) {
             throw new \Exception("Execute failed: " . $e->getMessage());
         }
+    }
+
+    /**
+     * Retry once on dropped connection errors
+     */
+    private function runWithReconnect(callable $fn, string $errorPrefix)
+    {
+        try {
+            return $fn();
+        } catch (PDOException $e) {
+            $message = $e->getMessage();
+            if ($this->isReconnectableError($message)) {
+                $this->connection = null;
+                try {
+                    $this->connect();
+                    return $fn();
+                } catch (PDOException $retryException) {
+                    throw new \Exception($errorPrefix . ': ' . $retryException->getMessage());
+                }
+            }
+
+            throw new \Exception($errorPrefix . ': ' . $message);
+        }
+    }
+
+    /**
+     * Check if error is a dropped connection
+     */
+    private function isReconnectableError(string $message): bool
+    {
+        $message = strtolower($message);
+        return strpos($message, 'server has gone away') !== false
+            || strpos($message, 'packets out of order') !== false
+            || strpos($message, 'lost connection') !== false;
     }
 
     /**

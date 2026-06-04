@@ -14,9 +14,11 @@ ob_start();
 // Start session
 session_start();
 
-// Set error reporting
+// Set error reporting (errors are always logged; on-screen display is enabled
+// only for non-production environments — see APP_ENV check after .env loads)
 error_reporting(E_ALL);
-ini_set('display_errors', '1');
+ini_set('display_errors', '0');
+ini_set('log_errors', '1');
 
 // Define application constants
 define('APP_ROOT', __DIR__);
@@ -40,15 +42,30 @@ spl_autoload_register(function ($class) {
     }
 });
 
-// Load environment variables manually
-if (file_exists('.env')) {
-    $lines = file('.env', FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES);
-    foreach ($lines as $line) {
-        if (strpos($line, '=') !== false && strpos($line, '#') !== 0) {
-            list($key, $value) = explode('=', $line, 2);
-            $_ENV[trim($key)] = trim($value);
+// Load environment variables manually.
+// Prefer a .env stored OUTSIDE the public web root (production hardening),
+// then fall back to one inside the project root (local development).
+$envCandidates = [
+    dirname(__DIR__) . '/private/.env', // outside web root (HestiaCP private dir, within open_basedir)
+    __DIR__ . '/.env',                  // project root (local/dev fallback)
+];
+foreach ($envCandidates as $envPath) {
+    if (is_file($envPath)) {
+        $lines = file($envPath, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES);
+        foreach ($lines as $line) {
+            if (strpos($line, '=') !== false && strpos($line, '#') !== 0) {
+                list($key, $value) = explode('=', $line, 2);
+                $_ENV[trim($key)] = trim($value);
+            }
         }
+        break;
     }
+}
+
+// Show errors on screen only outside production (prevents leaking stack
+// traces, file paths and SQL to visitors on the live site)
+if (($_ENV['APP_ENV'] ?? 'production') !== 'production') {
+    ini_set('display_errors', '1');
 }
 
 // Set timezone
@@ -81,6 +98,9 @@ class SimpleApplication {
         $this->validateSession();
         
         try {
+            if (!class_exists('App\\Services\\SearchManager')) {
+                require_once __DIR__ . '/src/App/Services/SearchManager.php';
+            }
             $this->db = new App\Services\DatabaseService();
             $this->config = new App\Services\ConfigurationManager($this->db);
             
@@ -144,12 +164,23 @@ class SimpleApplication {
     private function handleRequest() {
         $requestUri = $_SERVER['REQUEST_URI'] ?? '/';
         $path = parse_url($requestUri, PHP_URL_PATH);
+        $httpHost = $_SERVER['HTTP_HOST'] ?? '';
+        $isLocal = (stripos($httpHost, 'localhost') !== false)
+            || (strpos($httpHost, '127.0.0.1') !== false);
         
         // Remove /jobkash prefix if present (for XAMPP) - case insensitive
         if (stripos($path, '/jobkash') === 0) {
             $path = substr($path, 8); // Remove '/jobkash' (case insensitive)
             if (empty($path)) {
                 $path = '/';
+            }
+            // In production the /Jobkash prefix must never appear in the address
+            // bar. Permanently redirect stray/bookmarked prefixed URLs to the
+            // clean path so the local folder structure is not exposed.
+            if (!$isLocal) {
+                $query = parse_url($requestUri, PHP_URL_QUERY);
+                header('Location: ' . $path . ($query ? ('?' . $query) : ''), true, 301);
+                exit;
             }
         }
         
@@ -182,6 +213,8 @@ class SimpleApplication {
             $this->showPrivacyPage();
         } elseif ($path === '/terms') {
             $this->showTermsPage();
+        } elseif ($path === '/sitemap.xml') {
+            $this->showSitemap();
         } elseif ($path === '/auth/login') {
             if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $this->handleLogin();
@@ -193,6 +226,18 @@ class SimpleApplication {
                 $this->handleRegister();
             } else {
                 $this->showRegisterPage();
+            }
+        } elseif ($path === '/auth/forgot-password') {
+            if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+                $this->handleForgotPassword();
+            } else {
+                $this->showForgotPassword();
+            }
+        } elseif ($path === '/auth/reset-password') {
+            if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+                $this->handleResetPassword();
+            } else {
+                $this->showResetPassword();
             }
         } elseif ($path === '/auth/logout') {
             $this->handleLogout();
@@ -1089,6 +1134,74 @@ class SimpleApplication {
             'description' => 'Read our terms of service and user agreement.'
         ]);
     }
+
+    private function showSitemap() {
+        header('Content-Type: application/xml; charset=UTF-8');
+
+        $baseUrl = $_ENV['APP_URL'] ?? getenv('APP_URL') ?: 'https://jobkash.com';
+        $baseUrl = rtrim($baseUrl, '/');
+
+        $urls = [
+            ['loc' => $baseUrl . '/', 'changefreq' => 'daily', 'priority' => '1.0'],
+            ['loc' => $baseUrl . '/jobs', 'changefreq' => 'daily', 'priority' => '0.9'],
+            ['loc' => $baseUrl . '/companies', 'changefreq' => 'weekly', 'priority' => '0.7'],
+            ['loc' => $baseUrl . '/about', 'changefreq' => 'monthly', 'priority' => '0.3'],
+            ['loc' => $baseUrl . '/contact', 'changefreq' => 'monthly', 'priority' => '0.3'],
+            ['loc' => $baseUrl . '/privacy', 'changefreq' => 'yearly', 'priority' => '0.2'],
+            ['loc' => $baseUrl . '/terms', 'changefreq' => 'yearly', 'priority' => '0.2']
+        ];
+
+        if ($this->db) {
+            try {
+                $jobs = $this->db->query("SELECT id, updated_at FROM jobs WHERE status = 'active' ORDER BY updated_at DESC LIMIT 5000");
+                foreach ($jobs as $job) {
+                    $urls[] = [
+                        'loc' => $baseUrl . '/jobs/' . $job['id'],
+                        'lastmod' => !empty($job['updated_at']) ? date('Y-m-d', strtotime($job['updated_at'])) : null,
+                        'changefreq' => 'weekly',
+                        'priority' => '0.8'
+                    ];
+                }
+
+                $companies = $this->db->query("SELECT id, updated_at FROM companies ORDER BY updated_at DESC LIMIT 2000");
+                foreach ($companies as $company) {
+                    $urls[] = [
+                        'loc' => $baseUrl . '/companies/' . $company['id'],
+                        'lastmod' => !empty($company['updated_at']) ? date('Y-m-d', strtotime($company['updated_at'])) : null,
+                        'changefreq' => 'monthly',
+                        'priority' => '0.5'
+                    ];
+                }
+            } catch (Exception $e) {
+                // Fail quietly - keep static URLs only
+            }
+        }
+
+        echo $this->renderSitemapXml($urls);
+        exit;
+    }
+
+    private function renderSitemapXml(array $urls): string {
+        $xml = '<?xml version="1.0" encoding="UTF-8"?>' . "\n";
+        $xml .= '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">' . "\n";
+        foreach ($urls as $url) {
+            $xml .= "  <url>\n";
+            $xml .= "    <loc>" . htmlspecialchars($url['loc'], ENT_QUOTES | ENT_XML1, 'UTF-8') . "</loc>\n";
+            if (!empty($url['lastmod'])) {
+                $xml .= "    <lastmod>" . htmlspecialchars($url['lastmod'], ENT_QUOTES | ENT_XML1, 'UTF-8') . "</lastmod>\n";
+            }
+            if (!empty($url['changefreq'])) {
+                $xml .= "    <changefreq>" . $url['changefreq'] . "</changefreq>\n";
+            }
+            if (!empty($url['priority'])) {
+                $xml .= "    <priority>" . $url['priority'] . "</priority>\n";
+            }
+            $xml .= "  </url>\n";
+        }
+        $xml .= '</urlset>';
+        return $xml;
+    }
+
     
     private function showLoginPage($data = []) {
         $this->renderPage('auth/login', array_merge([
@@ -1103,6 +1216,22 @@ class SimpleApplication {
             'description' => 'Create your Jobkash account to start your job search.'
         ], $data));
     }
+
+    private function showForgotPassword($data = []) {
+        $this->renderPage('auth/forgot-password', array_merge([
+            'title' => 'Forgot Password - Jobkash',
+            'description' => 'Reset your Jobkash password.'
+        ], $data));
+    }
+
+    private function showResetPassword($data = []) {
+        $token = $_GET['token'] ?? '';
+        $this->renderPage('auth/reset-password', array_merge([
+            'title' => 'Reset Password - Jobkash',
+            'description' => 'Set a new password for your account.',
+            'token' => $token
+        ], $data));
+    }
     
     
     private function showAdminDashboard() {
@@ -1110,7 +1239,7 @@ class SimpleApplication {
         $sessionData = $this->sessionValidator->validateSession();
         
         // Check if user is logged in and has admin role
-        if (!$sessionData['is_logged_in'] || $sessionData['user_role'] !== 'admin') {
+        if (!$sessionData['is_logged_in'] || !in_array($sessionData['user_role'], ['admin', 'super_admin', 'moderator'], true)) {
             header('Location: ' . $this->getAssetPath('/auth/login'));
             exit;
         }
@@ -1832,14 +1961,90 @@ class SimpleApplication {
         
         $isLoggedIn = isset($_SESSION['user_id']) && !empty($_SESSION['user_id']);
         
+        $userRole = $_SESSION['user_role'] ?? $_SESSION['user_type'] ?? null;
+
         echo json_encode([
             'logged_in' => $isLoggedIn,
             'user_id' => $_SESSION['user_id'] ?? null,
-            'user_role' => $_SESSION['user_role'] ?? null,
+            'user_role' => $userRole,
             'company_name' => $_SESSION['company_name'] ?? null
         ]);
         
         exit;
+    }
+
+    private function handleForgotPassword() {
+        $email = trim($_POST['email'] ?? '');
+
+        if (empty($email)) {
+            $this->showForgotPassword(['error' => 'Please enter your email address.']);
+            return;
+        }
+
+        if ($this->unifiedAuthService) {
+            $result = $this->unifiedAuthService->requestPasswordReset($email);
+            if (!$result['success']) {
+                $this->showForgotPassword(['error' => $result['error'] ?? 'Failed to request reset.']);
+                return;
+            }
+
+            $resetLink = null;
+            $emailSent = false;
+            if (!empty($result['token'])) {
+                $resetLink = $this->getAssetPath('/auth/reset-password?token=' . $result['token']);
+                if ($this->communicationManager) {
+                    $emailSent = $this->communicationManager->sendPasswordResetEmail($email, $result['token']);
+                }
+            }
+
+            $data = [
+                'success' => 'If the email exists, a reset link has been sent.'
+            ];
+
+            if (!$emailSent && $this->isLocalEnvironment() && $resetLink) {
+                $data['reset_link'] = $resetLink;
+                $data['success'] = 'Email is not configured. Use the reset link below.';
+            }
+
+            $this->showForgotPassword($data);
+            return;
+        }
+
+        $this->showForgotPassword(['error' => 'Password reset is not available.']);
+    }
+
+    private function handleResetPassword() {
+        $token = $_POST['token'] ?? '';
+        $password = $_POST['password'] ?? '';
+        $passwordConfirm = $_POST['password_confirmation'] ?? '';
+
+        if (empty($token)) {
+            $this->showResetPassword(['error' => 'Reset token is missing.']);
+            return;
+        }
+
+        if (empty($password) || empty($passwordConfirm)) {
+            $this->showResetPassword(['error' => 'Please fill in all fields.', 'token' => $token]);
+            return;
+        }
+
+        if ($password !== $passwordConfirm) {
+            $this->showResetPassword(['error' => 'Passwords do not match.', 'token' => $token]);
+            return;
+        }
+
+        if ($this->unifiedAuthService) {
+            $result = $this->unifiedAuthService->resetPassword($token, $password);
+            if ($result['success']) {
+                $this->showLoginPage(['success' => 'Password reset successful. Please log in.']);
+                return;
+            }
+
+            $this->showResetPassword(['error' => $result['error'] ?? 'Reset failed.', 'token' => $token]);
+            return;
+        }
+
+        $this->showResetPassword(['error' => 'Password reset is not available.', 'token' => $token]);
     }
     
     // Job Seeker API Handlers
@@ -1901,54 +2106,32 @@ class SimpleApplication {
     }
     
     private function show404() {
-        http_response_code(404);
-        $getAssetPath = function($path) {
-            $basePath = '';
-            $requestUri = $_SERVER['REQUEST_URI'] ?? '';
-            $httpHost = $_SERVER['HTTP_HOST'] ?? '';
-            
-            // Handle subdirectory access (/Jobkash/ or /jobkash/)
-            if (strpos($requestUri, '/jobkash') === 0) {        
-                $basePath = '/jobkash';
-            } elseif (strpos($requestUri, '/Jobkash') === 0) {
-                $basePath = '/Jobkash';
-            }
-            // Handle direct localhost access (when routed from root .htaccess)
-            elseif ($httpHost === 'localhost' && !strpos($requestUri, '/Jobkash') && !strpos($requestUri, '/jobkash')) {
-                // For direct localhost access, we need to determine the base path
-                // Check if we're in a Jobkash context by looking at the current script
-                if (strpos(__FILE__, 'Jobkash') !== false) {
-                    $basePath = '/Jobkash';
-                }
-            }
-            
-            return $basePath . $path;
-        };
-        echo "<h1>404 - Page Not Found</h1>";
-        echo "<p>The page you're looking for doesn't exist.</p>";
-        echo "<a href='" . $getAssetPath('/') . "'>Go Home</a>";
+        header("Location: " . $this->getAssetPath('/jobs'));
+        exit;
     }
     
     private function getAssetPath($path) {
         $basePath = '';
         $requestUri = $_SERVER['REQUEST_URI'] ?? '';
         $httpHost = $_SERVER['HTTP_HOST'] ?? '';
-        
-        // Handle subdirectory access (/Jobkash/ or /jobkash/)
-        if (strpos($requestUri, '/jobkash') === 0) {        
-            $basePath = '/jobkash';
-        } elseif (strpos($requestUri, '/Jobkash') === 0) {
-            $basePath = '/Jobkash';
-        }
-        // Handle direct localhost access (when routed from root .htaccess)
-        elseif ($httpHost === 'localhost' && !strpos($requestUri, '/Jobkash') && !strpos($requestUri, '/jobkash')) {
-            // For direct localhost access, we need to determine the base path
-            // Check if we're in a Jobkash context by looking at the current script
-            if (strpos(__FILE__, 'Jobkash') !== false) {
+
+        // The "/Jobkash" subdirectory prefix is ONLY used for local XAMPP
+        // development (http://localhost/Jobkash/...). In production the app is
+        // served from the domain root, so the base path must always stay empty.
+        // Otherwise, landing on a stray /Jobkash/* URL would make every
+        // generated link keep the prefix and leak the local folder structure.
+        $isLocal = (stripos($httpHost, 'localhost') !== false)
+            || (strpos($httpHost, '127.0.0.1') !== false);
+
+        if ($isLocal) {
+            if (stripos($requestUri, '/jobkash') === 0) {
+                $basePath = '/Jobkash';
+            } elseif (strpos(__FILE__, 'Jobkash') !== false) {
+                // Direct localhost access routed from the root .htaccess
                 $basePath = '/Jobkash';
             }
         }
-        
+
         return $basePath . $path;
     }
     
@@ -1984,6 +2167,21 @@ class SimpleApplication {
         if ($time < 2592000) return floor($time/86400) . ' days ago';
         
         return date('M j, Y', strtotime($datetime));
+    }
+
+    private function isLocalEnvironment(): bool
+    {
+        $serverName = $_SERVER['SERVER_NAME'] ?? '';
+        $httpHost = $_SERVER['HTTP_HOST'] ?? '';
+        $documentRoot = $_SERVER['DOCUMENT_ROOT'] ?? '';
+        $appEnv = $_ENV['APP_ENV'] ?? getenv('APP_ENV') ?: 'production';
+
+        $isLocalhost = in_array($serverName, ['localhost', '127.0.0.1', '::1'], true);
+        $isWindowsLocal = strpos($httpHost, 'localhost') !== false || strpos($httpHost, '127.0.0.1') !== false;
+        $isXampp = stripos($documentRoot, 'xampp') !== false || stripos($documentRoot, 'htdocs') !== false;
+        $isLocalEnv = in_array($appEnv, ['local', 'development'], true);
+
+        return $isLocalhost || $isWindowsLocal || $isXampp || $isLocalEnv;
     }
     
     private function generateSlug(string $title): string

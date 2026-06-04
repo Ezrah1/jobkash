@@ -559,6 +559,53 @@ Disallow: /api/</textarea>
                                     Enable automatic job synchronization
                                 </label>
                             </div>
+
+                            <?php
+                            $lastImportAt = $settings['whatjobs_last_import_at'] ?? null;
+                            $lastImportJobs = (int) ($settings['whatjobs_last_import_jobs'] ?? 0);
+                            $lastImportSource = $settings['whatjobs_last_import_source'] ?? '';
+                            $lastImportStatus = $settings['whatjobs_last_import_status'] ?? '';
+                            $lastImportMessage = $settings['whatjobs_last_import_message'] ?? '';
+                            $sourceLabels = [
+                                'auto' => 'Automatic (cron)',
+                                'manual' => 'Manual (admin sync)',
+                                'cli' => 'CLI',
+                            ];
+                            $statusStyles = [
+                                'success' => 'bg-green-50 border-green-200 text-green-800',
+                                'skipped' => 'bg-yellow-50 border-yellow-200 text-yellow-800',
+                                'failed' => 'bg-red-50 border-red-200 text-red-800',
+                            ];
+                            $statusStyle = $statusStyles[$lastImportStatus] ?? 'bg-gray-50 border-gray-200 text-gray-800';
+                            ?>
+                            <div class="rounded-lg border p-4 <?= htmlspecialchars($statusStyle) ?>">
+                                <h5 class="text-sm font-semibold mb-2">Automatic import status</h5>
+                                <p class="text-sm">
+                                    <span class="font-medium">Schedule:</span>
+                                    Every hour (50 jobs per run, US)
+                                </p>
+                                <?php if ($lastImportAt): ?>
+                                    <p class="text-sm mt-1">
+                                        <span class="font-medium">Last run:</span>
+                                        <?= htmlspecialchars($lastImportAt) ?>
+                                        <?php if ($lastImportSource): ?>
+                                            (<?= htmlspecialchars($sourceLabels[$lastImportSource] ?? ucfirst($lastImportSource)) ?>)
+                                        <?php endif; ?>
+                                    </p>
+                                    <p class="text-sm mt-1">
+                                        <span class="font-medium">Result:</span>
+                                        <?= htmlspecialchars(ucfirst($lastImportStatus ?: 'unknown')) ?>
+                                        <?php if ($lastImportStatus === 'success'): ?>
+                                            — <?= $lastImportJobs ?> job(s) added
+                                        <?php endif; ?>
+                                    </p>
+                                    <?php if ($lastImportMessage): ?>
+                                        <p class="text-sm mt-1 opacity-90"><?= htmlspecialchars($lastImportMessage) ?></p>
+                                    <?php endif; ?>
+                                <?php else: ?>
+                                    <p class="text-sm mt-1">No import recorded yet. The next cron run is at the top of the hour.</p>
+                                <?php endif; ?>
+                            </div>
                             
                             <div class="flex items-center">
                                 <input type="checkbox" id="whatjobs_tracking_enabled" name="settings[whatjobs_tracking_enabled]" value="1" 

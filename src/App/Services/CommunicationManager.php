@@ -268,6 +268,8 @@ class CommunicationManager
         
         switch ($userType) {
             case 'admin':
+            case 'super_admin':
+            case 'moderator':
                 return $baseUrl . '/admin/dashboard';
             case 'employer':
                 return $baseUrl . '/employer/dashboard';

@@ -1,0 +1,11 @@
+User-agent: *
+Allow: /
+
+Disallow: /admin/
+Disallow: /api/
+Disallow: /auth/
+Disallow: /employer/
+Disallow: /jobseeker/
+Disallow: /profile/
+
+Sitemap: https://jobkash.com/sitemap.xml

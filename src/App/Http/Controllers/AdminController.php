@@ -965,7 +965,7 @@ class AdminController
             }
         }
         
-        return $userRole === 'admin';
+        return in_array($userRole, ['admin', 'super_admin', 'moderator'], true);
     }
     
     /**
@@ -1021,9 +1021,13 @@ class AdminController
         try {
             $input = json_decode(file_get_contents('php://input'), true);
             $publisherId = $input['publisher_id'] ?? '3359';
+            $keyword = $input['keyword'] ?? 'engineer';
+            $location = $input['location'] ?? '';
             
             // Test API call
-            $apiUrl = "https://api.whatjobs.com/api/v1/jobs.json?publisher={$publisherId}&user_ip=127.0.0.1&limit=1";
+            $apiUrl = "https://api.whatjobs.com/api/v1/jobs.json?publisher={$publisherId}&user_ip=127.0.0.1&limit=1"
+                . "&keyword=" . urlencode($keyword)
+                . "&location=" . urlencode($location);
             
             $ch = curl_init();
             curl_setopt($ch, CURLOPT_URL, $apiUrl);
@@ -1056,6 +1060,14 @@ class AdminController
                 $this->jsonResponse(['success' => false, 'error' => 'Invalid JSON response']);
                 return;
             }
+
+            if (empty($data['data'])) {
+                $this->jsonResponse([
+                    'success' => false,
+                    'error' => 'API responded but returned no jobs. Check publisher ID and API access.'
+                ]);
+                return;
+            }
             
             $this->jsonResponse([
                 'success' => true,
@@ -1078,17 +1090,65 @@ class AdminController
     private function syncWhatJobsJobs()
     {
         try {
-            // This would integrate with the existing WhatJobsApiService
-            // For now, return a mock response
+            // Prevent PHP warnings from breaking JSON output
+            $previousDisplayErrors = ini_get('display_errors');
+            $previousDisplayStartup = ini_get('display_startup_errors');
+            ini_set('display_errors', '0');
+            ini_set('display_startup_errors', '0');
+            error_reporting(0);
+
+            set_time_limit(60);
+            ob_start();
+            $input = json_decode(file_get_contents('php://input'), true) ?? [];
+            $target = (int)($input['target'] ?? 50);
+            $maxAttempts = (int)($input['max_attempts'] ?? 6);
+            if ($target <= 0) {
+                $target = 50;
+            }
+            if ($maxAttempts <= 0) {
+                $maxAttempts = 6;
+            }
+
+            $whatJobsService = new \App\Services\WhatJobsApiService();
+            $result = $whatJobsService->importRandomJobs($target, 'US', $maxAttempts);
+            $imported = (int) ($result['imported'] ?? 0);
+            $whatJobsService->recordImportRun('manual', 'success', $imported);
+            $dbInfo = $this->db->queryOne("SELECT DATABASE() AS db_name");
+            $idInfo = $this->db->queryOne("SHOW COLUMNS FROM jobs LIKE 'id'");
+
+            if (ob_get_level()) {
+                ob_clean();
+            }
             $this->jsonResponse([
                 'success' => true,
-                'jobs_added' => 0,
-                'total_jobs' => 61,
-                'message' => 'WhatJobs sync completed (mock response)'
+                'jobs_added' => $result['imported'] ?? 0,
+                'jobs_fetched' => $result['fetched'] ?? 0,
+                'attempts' => $result['attempts'] ?? 0,
+                'max_attempts' => $maxAttempts,
+                'target' => $result['target'] ?? $target,
+                'total_jobs' => $result['imported'] ?? 0,
+                'last_error' => $result['last_error'] ?? null,
+                'store_error' => $whatJobsService->getLastStoreError(),
+                'db_name' => $dbInfo['db_name'] ?? null,
+                'id_column_extra' => $idInfo['Extra'] ?? null,
+                'importer_version' => '2026-02-03-1',
+                'server_time' => date('Y-m-d H:i:s'),
+                'message' => 'WhatJobs sync completed'
             ]);
             
         } catch (\Exception $e) {
+            try {
+                (new \App\Services\WhatJobsApiService())->recordImportRun('manual', 'failed', 0, $e->getMessage());
+            } catch (\Exception $ignored) {
+                // Best-effort metadata only
+            }
+            if (ob_get_level()) {
+                ob_clean();
+            }
             $this->jsonResponse(['success' => false, 'error' => $e->getMessage()]);
+        } finally {
+            ini_set('display_errors', $previousDisplayErrors);
+            ini_set('display_startup_errors', $previousDisplayStartup);
         }
     }
     

@@ -32,7 +32,7 @@ $profilePhoto = $dashboardData['profile_photo'] ?? $getAssetPath('/assets/images
     <link href="https://cdn.jsdelivr.net/npm/tailwindcss@2.2.19/dist/tailwind.min.css" rel="stylesheet">
 
     <!-- Custom CSS -->
-    <link rel="stylesheet" href="/Jobkash/public/assets/css/app.css">
+    <link rel="stylesheet" href="<?= $getAssetPath('/public/assets/css/app.css') ?>">
 
     <!-- Favicon -->
     <?php include __DIR__ . '/favicon.php'; ?>
@@ -76,7 +76,7 @@ $profilePhoto = $dashboardData['profile_photo'] ?? $getAssetPath('/assets/images
                     <a href="<?= $getAssetPath('/admin/analytics') ?>" class="text-sm font-medium text-gray-700 hover:text-gray-900 px-3 py-2 rounded-md">Analytics</a>
                     <a href="<?= $getAssetPath('/admin/logs') ?>" class="text-sm font-medium text-gray-700 hover:text-gray-900 px-3 py-2 rounded-md">Logs</a>
                     <a href="<?= $getAssetPath('/admin/settings') ?>" class="text-sm font-medium text-gray-700 hover:text-gray-900 px-3 py-2 rounded-md">Settings</a>
-                    <a href="/Jobkash/" class="text-sm font-medium text-gray-700 hover:text-gray-900 px-3 py-2 rounded-md" target="_blank">View Site</a>
+                    <a href="<?= $getAssetPath('/') ?>" class="text-sm font-medium text-gray-700 hover:text-gray-900 px-3 py-2 rounded-md" target="_blank">View Site</a>
                 </div>
 
                 <!-- Right side: Profile dropdown & Mobile menu button -->
@@ -137,7 +137,7 @@ $profilePhoto = $dashboardData['profile_photo'] ?? $getAssetPath('/assets/images
                 <a href="<?= $getAssetPath('/admin/analytics') ?>" class="text-gray-700 hover:bg-gray-50 hover:text-gray-900 block px-3 py-2 rounded-md text-base font-medium">Analytics</a>
                 <a href="<?= $getAssetPath('/admin/logs') ?>" class="text-gray-700 hover:bg-gray-50 hover:text-gray-900 block px-3 py-2 rounded-md text-base font-medium">Logs</a>
                 <a href="<?= $getAssetPath('/admin/settings') ?>" class="text-gray-700 hover:bg-gray-50 hover:text-gray-900 block px-3 py-2 rounded-md text-base font-medium">Settings</a>
-                <a href="/Jobkash/" class="text-gray-700 hover:bg-gray-50 hover:text-gray-900 block px-3 py-2 rounded-md text-base font-medium" target="_blank">View Site</a>
+                <a href="<?= $getAssetPath('/') ?>" class="text-gray-700 hover:bg-gray-50 hover:text-gray-900 block px-3 py-2 rounded-md text-base font-medium" target="_blank">View Site</a>
             </div>
             <div class="border-t border-gray-200 pt-4 pb-3">
                 <div class="flex items-center px-5">
