@@ -2,6 +2,9 @@
 
 namespace App\Services;
 
+use App\Helpers\JobCategoryMatcher;
+use App\Helpers\JobDescriptionFormatter;
+use App\Services\MarketingShareService;
 use Exception;
 
 class WhatJobsApiService
@@ -18,7 +21,7 @@ class WhatJobsApiService
     public function __construct()
     {
         $this->db = new DatabaseService();
-        $this->cacheDir = __DIR__ . '/../../storage/cache/whatjobs/';
+        $this->cacheDir = dirname(__DIR__, 3) . '/storage/cache/whatjobs/';
         
         // Create cache directory if it doesn't exist
         if (!is_dir($this->cacheDir)) {
@@ -544,13 +547,18 @@ class WhatJobsApiService
                 // Extract job ID from onmousedown attribute or URL
                 $whatjobsId = $this->extractJobId($job);
                 
+                $rawCompany = $this->cleanText($job['company'] ?? '');
+                $snippet = $this->cleanText($job['snippet'] ?? '');
+                $parsedCompany = JobDescriptionFormatter::extractWhatJobsCompanyName($rawCompany);
+                $descriptionSource = $this->resolveWhatJobsDescription($rawCompany, $snippet);
+
                 $processedJob = [
                     'whatjobs_id' => $whatjobsId,
                     'title' => $this->cleanText($job['title'] ?? ''),
-                    'whatjobs_company' => $this->cleanText($job['company'] ?? ''),
+                    'whatjobs_company' => $parsedCompany,
                     'location' => $this->cleanText($job['location'] ?? ''),
                     'whatjobs_postcode' => $job['postcode'] ?? null,
-                    'whatjobs_snippet' => $this->cleanText($job['snippet'] ?? ''),
+                    'whatjobs_snippet' => $snippet,
                     'whatjobs_url' => $job['url'] ?? '',
                     'whatjobs_job_type' => $job['job_type'] ?? null,
                     'whatjobs_salary' => $job['salary'] ?? null,
@@ -572,18 +580,37 @@ class WhatJobsApiService
                 $processedJob['external_url'] = $processedJob['whatjobs_url'];
                 
                 // Set default values for required fields
-                $processedJob['description'] = $processedJob['whatjobs_snippet'];
+                $processedJob['description'] = JobDescriptionFormatter::normalizeWhatJobsText(
+                    $descriptionSource,
+                    $parsedCompany,
+                    $processedJob['location']
+                );
                 $processedJob['salary_min'] = $this->extractSalaryMin($processedJob['whatjobs_salary']);
                 $processedJob['salary_max'] = $this->extractSalaryMax($processedJob['whatjobs_salary']);
+                if (($processedJob['salary_min'] ?? 0) <= 0) {
+                    $processedJob['salary_min'] = null;
+                }
+                if (($processedJob['salary_max'] ?? 0) <= 0) {
+                    $processedJob['salary_max'] = null;
+                }
                 $processedJob['salary_currency'] = 'USD';
                 $processedJob['salary_period'] = 'yearly';
                 $processedJob['job_type'] = $processedJob['whatjobs_job_type'] ?: 'full_time';
                 $processedJob['experience_level'] = 'mid';
                 $processedJob['location_type'] = 'onsite';
                 $processedJob['featured'] = 0;
+                $processedJob['category_id'] = JobCategoryMatcher::resolveCategoryId(
+                    $this->db,
+                    $processedJob['title'],
+                    $processedJob['description']
+                );
                 $processedJob['created_by'] = 1; // Admin user
-                $processedJob['created_at'] = date('Y-m-d H:i:s');
+                $processedJob['created_at'] = $this->resolveImportCreatedAt($job['age'] ?? null);
                 $processedJob['updated_at'] = date('Y-m-d H:i:s');
+
+                if (JobDescriptionFormatter::isBrokenJobRecord($processedJob)) {
+                    continue;
+                }
 
                 $jobs[] = $processedJob;
             }
@@ -624,6 +651,29 @@ class WhatJobsApiService
     }
 
     /**
+     * Prefer the longest usable description from WhatJobs company/snippet fields.
+     */
+    private function resolveWhatJobsDescription(string $rawCompany, string $snippet): string
+    {
+        $embedded = '';
+        if (preg_match('/Job\s*Description\s*(.*)$/is', $rawCompany, $matches)) {
+            $embedded = trim($matches[1] ?? '');
+            $embedded = preg_replace('/^Job\s*Description\s*/i', '', $embedded) ?? $embedded;
+            $embedded = trim($embedded);
+        }
+
+        if ($embedded !== '' && strlen($embedded) > strlen($snippet)) {
+            return $embedded;
+        }
+
+        if ($snippet !== '') {
+            return $snippet;
+        }
+
+        return $embedded;
+    }
+
+    /**
      * Clean and normalize text
      */
     private function cleanText(string $text): string
@@ -637,6 +687,18 @@ class WhatJobsApiService
         $text = trim($text);
         
         return $text;
+    }
+
+    private function resolveImportCreatedAt(mixed $age): string
+    {
+        if (is_string($age) && $age !== '') {
+            $timestamp = JobDescriptionFormatter::parseWhatJobsAge($age);
+            if ($timestamp !== null) {
+                return date('Y-m-d H:i:s', $timestamp);
+            }
+        }
+
+        return date('Y-m-d H:i:s');
     }
 
     /**
@@ -661,19 +723,9 @@ class WhatJobsApiService
      */
     private function extractSalaryMin(?string $salary): ?int
     {
-        if (!$salary) return null;
-        
-        // Extract numbers from salary string
-        preg_match_all('/[\d,]+/', $salary, $matches);
-        if (!empty($matches[0])) {
-            $numbers = array_map(function($num) {
-                return (int)str_replace(',', '', $num);
-            }, $matches[0]);
-            
-            return min($numbers);
-        }
-        
-        return null;
+        $parsed = $this->parsePartnerSalary($salary);
+
+        return $parsed['min'] ?? null;
     }
 
     /**
@@ -681,19 +733,44 @@ class WhatJobsApiService
      */
     private function extractSalaryMax(?string $salary): ?int
     {
-        if (!$salary) return null;
-        
-        // Extract numbers from salary string
-        preg_match_all('/[\d,]+/', $salary, $matches);
-        if (!empty($matches[0])) {
-            $numbers = array_map(function($num) {
-                return (int)str_replace(',', '', $num);
-            }, $matches[0]);
-            
-            return max($numbers);
+        $parsed = $this->parsePartnerSalary($salary);
+
+        return $parsed['max'] ?? null;
+    }
+
+    /** @return array{min:?int,max:?int} */
+    private function parsePartnerSalary(?string $salary): array
+    {
+        if (!$salary) {
+            return ['min' => null, 'max' => null];
         }
-        
-        return null;
+
+        $fromFormatter = JobDescriptionFormatter::extractSalaryFromJobText(['whatjobs_salary' => $salary]);
+        if ($fromFormatter !== null) {
+            return [
+                'min' => ($fromFormatter['min'] ?? 0) > 0 ? $fromFormatter['min'] : null,
+                'max' => ($fromFormatter['max'] ?? 0) > 0 ? $fromFormatter['max'] : null,
+            ];
+        }
+
+        preg_match_all('/[\d,]+/', $salary, $matches);
+        if (empty($matches[0])) {
+            return ['min' => null, 'max' => null];
+        }
+
+        $numbers = array_map(static fn($num) => (int)str_replace(',', '', $num), $matches[0]);
+        $isHourly = (bool)preg_match('/\b(?:hour|hourly|\/hr|per\s+hr)\b/i', $salary);
+        if (!$isHourly) {
+            $numbers = array_map(function (int $n) use ($salary) {
+                if ($n >= 30 && $n <= 999 && !str_contains($salary, ',')) {
+                    return $n * 1000;
+                }
+
+                return $n;
+            }, $numbers);
+        }
+
+        return ['min' => min($numbers), 'max' => max($numbers)];
     }
 
     /**
@@ -706,12 +783,17 @@ class WhatJobsApiService
         
         foreach ($jobs as $job) {
             try {
+                if (JobDescriptionFormatter::isBrokenJobRecord($job)) {
+                    continue;
+                }
+
                 $externalId = $job['external_id'] ?? $job['whatjobs_id'] ?? null;
                 $externalUrl = $job['external_url'] ?? $job['whatjobs_url'] ?? null;
                 $companyId = $job['company_id'] ?? null;
 
                 if (empty($companyId)) {
-                    $companyName = $job['whatjobs_company'] ?? $job['company_name'] ?? 'WhatJobs';
+                    $rawCompany = $job['whatjobs_company'] ?? $job['company_name'] ?? 'WhatJobs';
+                    $companyName = JobDescriptionFormatter::extractWhatJobsCompanyName((string)$rawCompany);
                     $companyId = $this->getOrCreateCompanyId($companyName);
                 }
 
@@ -739,6 +821,11 @@ class WhatJobsApiService
                         'title' => $job['title'],
                         'slug' => $slug,
                         'company_id' => $companyId,
+                        'category_id' => $job['category_id'] ?? JobCategoryMatcher::resolveCategoryId(
+                            $this->db,
+                            (string)($job['title'] ?? ''),
+                            (string)($job['description'] ?? '')
+                        ),
                         'description' => $job['description'],
                         'location' => $job['location'],
                         'location_type' => $job['location_type'],
@@ -794,7 +881,11 @@ class WhatJobsApiService
                         'salary_period' => $job['salary_period'],
                         'job_type' => $job['job_type'],
                         'experience_level' => $job['experience_level'],
-                        'category_id' => 1,
+                        'category_id' => $job['category_id'] ?? JobCategoryMatcher::resolveCategoryId(
+                            $this->db,
+                            (string)($job['title'] ?? ''),
+                            (string)($job['description'] ?? '')
+                        ),
                         'status' => $job['status'],
                         'featured' => $job['featured'],
                         'source' => $sourceValue,
@@ -839,6 +930,23 @@ class WhatJobsApiService
                             $this->db->query($sql, array_values($insertData));
                         } else {
                             throw $e;
+                        }
+                    }
+
+                    $newJobId = (int)$this->db->lastInsertId();
+                    if ($newJobId > 0) {
+                        try {
+                            (new MarketingShareService($this->db))->enqueueForJob($newJobId, 'job_new', 30);
+                        } catch (Exception $marketingError) {
+                            error_log('Marketing enqueue on import: ' . $marketingError->getMessage());
+                        }
+                        try {
+                            $aiService = new JobDescriptionAiService($this->db);
+                            if ($aiService->isEnabled()) {
+                                $aiService->markJobPending($newJobId);
+                            }
+                        } catch (Exception $aiError) {
+                            error_log('Gemini queue on import: ' . $aiError->getMessage());
                         }
                     }
                 }
@@ -1046,6 +1154,89 @@ class WhatJobsApiService
     }
 
     /**
+     * Re-categorize imported jobs using title/description keyword matching.
+     *
+     * @return array{processed:int,updated:int,has_more:bool,offset:int}
+     */
+    public function backfillImportedCategories(int $limit = 250, int $offset = 0): array
+    {
+        $limit = max(1, min(500, $limit));
+        $offset = max(0, $offset);
+
+        $rows = $this->db->query(
+            "SELECT id, title, description, whatjobs_snippet, category_id
+             FROM jobs
+             WHERE source IN ('whatjobs_api', 'whatjobs')
+             ORDER BY id ASC
+             LIMIT {$limit} OFFSET {$offset}"
+        );
+
+        $updated = 0;
+        foreach ($rows as $row) {
+            $description = trim((string)($row['description'] ?? ''));
+            if ($description === '') {
+                $description = trim((string)($row['whatjobs_snippet'] ?? ''));
+            }
+
+            $categoryId = JobCategoryMatcher::resolveCategoryId(
+                $this->db,
+                (string)($row['title'] ?? ''),
+                $description
+            );
+
+            if ((int)($row['category_id'] ?? 0) === $categoryId) {
+                continue;
+            }
+
+            $this->db->query(
+                'UPDATE jobs SET category_id = ?, updated_at = NOW() WHERE id = ?',
+                [$categoryId, (int)$row['id']]
+            );
+            $updated++;
+        }
+
+        $processed = count($rows);
+
+        return [
+            'processed' => $processed,
+            'updated' => $updated,
+            'has_more' => $processed === $limit,
+            'offset' => $offset + $processed,
+        ];
+    }
+
+    /**
+     * Deactivate active jobs with placeholder/broken titles already in the database.
+     *
+     * @return array{deactivated:int,ids:array<int,int>}
+     */
+    public function deactivateBrokenJobs(): array
+    {
+        $rows = $this->db->query(
+            "SELECT id, title FROM jobs WHERE status = 'active'"
+        );
+
+        $ids = [];
+        foreach ($rows as $row) {
+            if (JobDescriptionFormatter::isBrokenJobTitle((string)($row['title'] ?? ''))) {
+                $ids[] = (int)$row['id'];
+            }
+        }
+
+        if ($ids === []) {
+            return ['deactivated' => 0, 'ids' => []];
+        }
+
+        $placeholders = implode(',', array_fill(0, count($ids), '?'));
+        $this->db->query(
+            "UPDATE jobs SET status = 'inactive', updated_at = NOW() WHERE id IN ({$placeholders})",
+            $ids
+        );
+
+        return ['deactivated' => count($ids), 'ids' => $ids];
+    }
+
+    /**
      * Import random WhatJobs jobs for backfill
      */
     public function importRandomJobs(int $targetCount = 50, string $countryCode = 'US', int $maxAttempts = 8): array
@@ -1166,6 +1357,54 @@ class WhatJobsApiService
             error_log("Error updating publisher ID: " . $e->getMessage());
             return false;
         }
+    }
+
+    /**
+     * Re-normalize descriptions and company names for imported jobs already in the database.
+     *
+     * @return array{updated: int, processed: int, has_more: bool}
+     */
+    public function backfillImportedDescriptions(int $batchSize = 200, int $offset = 0): array
+    {
+        $batchSize = max(1, min(1000, $batchSize));
+        $offset = max(0, $offset);
+
+        $jobs = $this->db->query(
+            "SELECT id, description, whatjobs_company, whatjobs_snippet, location, source
+             FROM jobs
+             WHERE source IN ('whatjobs_api', 'whatjobs')
+             ORDER BY id ASC
+             LIMIT {$batchSize} OFFSET {$offset}"
+        );
+
+        $updated = 0;
+        foreach ($jobs as $job) {
+            $parsedCompany = JobDescriptionFormatter::extractWhatJobsCompanyName(
+                (string)($job['whatjobs_company'] ?? '')
+            );
+            $descriptionSource = trim((string)($job['description'] ?? ''));
+            if ($descriptionSource === '') {
+                $descriptionSource = trim((string)($job['whatjobs_snippet'] ?? ''));
+            }
+
+            $normalized = JobDescriptionFormatter::normalizeWhatJobsText(
+                $descriptionSource,
+                $parsedCompany,
+                (string)($job['location'] ?? '')
+            );
+
+            $this->db->query(
+                "UPDATE jobs SET whatjobs_company = ?, description = ?, updated_at = NOW() WHERE id = ?",
+                [$parsedCompany, $normalized, $job['id']]
+            );
+            $updated++;
+        }
+
+        return [
+            'updated' => $updated,
+            'processed' => count($jobs),
+            'has_more' => count($jobs) === $batchSize,
+        ];
     }
 
     /**

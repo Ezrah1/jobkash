@@ -50,13 +50,20 @@ Thumbs.db
 !/public/uploads/resumes/.gitkeep
 
 # Cache files
+/storage/cache/*
+!/storage/cache/.gitkeep
+!/storage/cache/whatjobs/
 /storage/cache/whatjobs/*
 !/storage/cache/whatjobs/.gitkeep
+
+# Deploy bundles (local only)
+*.tar.gz
 
 # Cloudflare (keep config, ignore credentials)
 Cloudflare/jobkash-tunnel.json
 Cloudflare/*.exe
 Cloudflare/*.log
+Cloudflare/Tunnels
 
 # Build & Compiled
 /public/assets/css/app.min.css

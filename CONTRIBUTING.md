@@ -46,8 +46,8 @@ Thank you for your interest in contributing to Jobkash! This document provides g
    github\scripts\check-environment.bat
 
    # Linux/Mac
-   chmod +x github/scripts/check-environment.sh
-   ./github/scripts/check-environment.sh
+   chmod +x scripts/git/check-environment.sh
+   ./scripts/git/check-environment.sh
    ```
 
 ## 📝 Development Workflow

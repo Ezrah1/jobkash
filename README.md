@@ -55,11 +55,11 @@ A comprehensive job board application built with PHP, featuring advanced search 
 
    ```bash
    # Windows
-   github\scripts\check-environment.bat
+   scripts\git\check-environment.bat
 
    # Linux/Mac
-   chmod +x github/scripts/check-environment.sh
-   ./github/scripts/check-environment.sh
+   chmod +x scripts/git/check-environment.sh
+   ./scripts/git/check-environment.sh
    ```
 
 6. **Start development server**
@@ -71,17 +71,17 @@ A comprehensive job board application built with PHP, featuring advanced search 
 ```
 Jobkash/
 ├── src/App/              # Application core
-│   ├── Http/            # HTTP layer (Controllers, Routes, Middleware)
-│   ├── Services/        # Business logic services
-│   ├── Repositories/    # Data access layer
-│   └── Providers/       # Service providers
-├── resources/views/     # View templates
-├── public/             # Public assets and uploads
-├── database/           # Database scripts and migrations
-├── tests/              # Test files
-├── docs/               # Documentation
-├── .github/            # GitHub workflows and templates
-└── github/             # GitHub helper scripts
+│   ├── Http/             # Controllers, middleware, routes
+│   ├── Services/         # Business logic
+│   └── Repositories/     # Data access
+├── resources/views/      # PHP templates
+├── public/               # Web-accessible assets & cron endpoints
+├── storage/              # Logs, cache, sessions (not in git)
+├── database/             # Migrations & seeds
+├── scripts/              # Deploy, cron, and dev utilities
+├── Cloudflare/           # Tunnel & DNS notes
+├── docs/                 # Documentation
+└── .github/              # CI workflows & issue templates
 ```
 
 ## 🛠️ Development
@@ -140,13 +140,13 @@ See [Cloudflare/README.md](Cloudflare/README.md) for Cloudflare tunnel configura
 4. Configure web server
 5. Set proper file permissions
 
-See [github/scripts/deploy.sh](github/scripts/deploy.sh) for automated deployment.
+See `scripts/git/deploy.sh` for a Linux deployment reference.
 
 ## 📚 Documentation
 
 - [Authentication System](docs/UNIFIED_AUTHENTICATION_SYSTEM.md)
 - [QA Checklist](docs/QA_CHECKLIST.md)
-- [Routing Solution](COMPLETE_ROUTING_SOLUTION.md)
+- [Archived notes](docs/archive/)
 - [Cloudflare Setup](Cloudflare/README.md)
 - [Contributing Guide](CONTRIBUTING.md)
 
